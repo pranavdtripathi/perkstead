@@ -21,6 +21,36 @@ and spend their coins at checkout as store credit. You host it, and you own the 
 Amounts follow your store's currency, and you choose the number and date format. By default
 100 coins = 1 unit of currency and members get 3% back. The text customers see is English only for now.
 
+## Screenshots
+
+All names and numbers are sample data.
+
+### Storefront
+
+What visitors see before they sign in:
+
+![Rewards page for visitors, with ways to earn and spend coins](docs/screenshots/rewards-page-guest.jpg)
+
+On a phone:
+
+| Rewards page | Pop-up panel | Use coins in the cart |
+| --- | --- | --- |
+| <img src="docs/screenshots/phone-rewards-page.jpg" width="260" alt="Rewards page on a phone, showing the balance and tier progress"> | <img src="docs/screenshots/phone-panel.jpg" width="260" alt="Rewards panel on a phone, showing rewards to redeem"> | <img src="docs/screenshots/phone-cart.jpg" width="260" alt="Cart slider for choosing how many coins to use"> |
+
+### Admin
+
+**Overview:** sales from rewards, coins, members by tier and the setup checklist.
+
+![Admin overview](docs/screenshots/admin-overview.jpg)
+
+**Members:** search, filter, export and adjust coins.
+
+![Members list](docs/screenshots/admin-members.jpg)
+
+**Rewards & tiers:** rewards, redemption rules and tiers.
+
+![Rewards and redemption rules](docs/screenshots/admin-rewards.jpg)
+
 ## How coins stay correct
 
 - Order coins stay **pending** until delivery plus your return window, then unlock.
