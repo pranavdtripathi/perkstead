@@ -1,0 +1,15 @@
+{%- comment -%} "Use your coins" slider for the cart page or cart drawer. {%- endcomment -%}
+{%- render 'club-config', accent: block.settings.accent -%}
+<div class="pks" data-pks-cart style="{% render 'club-accent', accent: block.settings.accent %}">
+  <div class="pks-skel" style="height: 132px; margin: 16px 0;" aria-hidden="true"></div>
+</div>
+
+{% schema %}
+{
+  "name": "Use coins",
+  "target": "section",
+  "settings": [
+    { "type": "color", "id": "accent", "label": "Accent colour", "default": "#0F766E" }
+  ]
+}
+{% endschema %}

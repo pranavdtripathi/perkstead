@@ -1,0 +1,23 @@
+node_modules
+.DS_Store
+*.log
+
+# Builds
+/build
+/.cache
+/.react-router/
+/extensions/*/dist
+
+# Shopify CLI
+.shopify/*
+.shopify.lock
+
+# Secrets and local databases
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-journal
+
+# Local tools
+.claude/

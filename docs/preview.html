@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Perkstead storefront preview</title>
+<!-- Open this file in a browser to see the storefront blocks with sample data. No server or store needed.
+     Add ?guest to the address for the signed-out view. -->
+<link rel="stylesheet" href="../extensions/club-theme/assets/club.css" />
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; }
+  .preview-cart { max-width: 420px; margin: 0 auto 120px; padding: 0 16px; }
+</style>
+<div class="pks pks-page" data-pks-page></div>
+<div class="preview-cart"><div class="pks" data-pks-cart></div></div>
+<script>
+  const guest = new URLSearchParams(location.search).has("guest");
+  const day = (n) => new Date(Date.now() + n * 86400000).toISOString();
+  const tier = (id, name, threshold, multiplier, color, perks) => ({ id, name, threshold, multiplier, color, perks });
+  const tiers = [
+    tier("s", "Silver", 0, 1, "#94A3B8", ["Coins on every order", "Birthday coins"]),
+    tier("g", "Gold", 250, 1.25, "#CA8A04", ["1.25x coins on every order", "Birthday coins"]),
+    tier("p", "Platinum", 750, 1.5, "#334155", ["1.5x coins on every order", "Birthday coins"]),
+  ];
+  const sample = {
+    program: {
+      name: "Rewards Club", live: true, currency: "USD", locale: "en-US", coinValue: "100 coins = $1", pointValue: 0.01, pointsPerCurrency: 3,
+      earnPercent: 3, maxRedeemPercent: 20, minRedeemSubtotal: 25, tierWindowDays: 365, slider: { step: 50, min: 100 }, storeCredit: true, tiers,
+      widget: {
+        guestHeadline: "Earn rewards on every order",
+        guestBody: "Join free, collect coins when you shop and spend them on your next order.",
+        clubPageUrl: "#",
+        faq: [{ q: "How do I use my coins?", a: "In your cart, tap Use coins and choose how many to spend." }],
+      },
+    },
+    member: guest ? null : {
+      firstName: "Sam", balance: 1240, pending: 180, worthLabel: "$12.40", tier: tiers[0], tierSpend: 160, tierProgress: 64,
+      nextTier: { ...tiers[1], amountNeeded: 90 }, nextExpiry: { date: day(40), points: 300 },
+      referral: { code: "SAM4K7P", signedUp: 2, rewarded: 1 }, slider: { max: 1200, cartShortBy: 0 },
+    },
+    earn: [
+      { key: "purchase", title: "Shop", detail: "3% back in coins on every order", status: "always" },
+      { key: "signup", title: "Create an account", points: 100, status: guest ? "available" : "done" },
+      { key: "referral", title: "Refer a friend", points: 500, friendPoints: 500, detail: "They get 500 coins when they join", status: "repeat" },
+      { key: "birthday", title: "Birthday gift", points: 200, detail: "Every year, a few days early", status: "available" },
+      { key: "streak", title: "Order streak", points: 250, detail: "Every 3 orders within 90 days", status: "repeat" },
+    ],
+    rewards: [
+      { id: "r1", title: "Free shipping", points: 500, canRedeem: !guest, pointsNeeded: 0 },
+      { id: "r2", title: "$20 off", points: 2000, minSubtotal: 100, canRedeem: false, pointsNeeded: 760 },
+    ],
+    codes: [],
+    history: [
+      { id: "1", date: day(-2), points: 180, pending: true, description: "Order #1042" },
+      { id: "2", date: day(-20), points: 240, description: "Order #1031" },
+      { id: "3", date: day(-31), points: -500, description: "Redeemed $5 off" },
+    ],
+  };
+  // Stands in for the app, so every button works on this page.
+  const spend = (points, label) => {
+    sample.member.balance -= points;
+    sample.member.worthLabel = "$" + (sample.member.balance / 100).toFixed(2);
+    sample.history.unshift({ id: String(Math.random()), date: day(0), points: -points, description: label });
+    sample.rewards.forEach((r) => { r.canRedeem = sample.member.balance >= r.points; r.pointsNeeded = r.points - sample.member.balance; });
+  };
+  const actions = {
+    redeem(body) {
+      if (body.kind === "STORE_CREDIT") { spend(body.points, "Store credit"); return { storeCredit: { amount: body.points / 100, currency: "USD" }, checkoutUrl: "#" }; }
+      const r = sample.rewards.find((x) => x.id === body.rewardId);
+      const code = { code: "PERK-7K3PQ2XA", label: r.title, minSubtotal: r.minSubtotal, expiresAt: day(30), applyUrl: "#" };
+      spend(r.points, "Redeemed " + r.title); sample.codes.unshift(code);
+      return code;
+    },
+    birthday() { sample.earn.find((e) => e.key === "birthday").status = "done"; return { ok: true }; },
+  };
+  window.fetch = async (url, init) => {
+    const action = String(url).split("/action/")[1];
+    const body = action ? (actions[action] || (() => ({})))(JSON.parse(init.body)) : String(url).includes("/cart.js") ? { items_subtotal_price: 6400 } : sample;
+    return new Response(JSON.stringify(body));
+  };
+  window.PerksteadConfig = { showLauncher: true, accent: "#0F766E", launcherLabel: "Rewards", clubPageUrl: "#", figuresUrl: "../extensions/club-theme/assets/club-figures.js" };
+</script>
+<script src="../extensions/club-theme/assets/club.js"></script>
+</html>

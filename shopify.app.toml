@@ -1,0 +1,104 @@
+# Perkstead: open-source loyalty app for Shopify.
+# Run `shopify app config link` to connect your own app; it fills in client_id.
+# Learn more: https://shopify.dev/docs/apps/tools/cli/configuration
+
+client_id = ""
+name = "Perkstead"
+application_url = "https://your-app.example.com"
+embedded = true
+
+[access_scopes]
+scopes = "read_customers,write_customers,read_orders,read_fulfillments,write_discounts,write_store_credit_account_transactions"
+
+[auth]
+redirect_urls = [
+  "https://your-app.example.com/auth/callback",
+  "https://your-app.example.com/auth/shopify/callback",
+  "https://your-app.example.com/api/auth/callback",
+]
+
+# Storefront calls go to /apps/loyalty/* and are forwarded, signed, to /proxy/*.
+[app_proxy]
+url = "https://your-app.example.com/proxy"
+subpath = "loyalty"
+prefix = "apps"
+
+[webhooks]
+api_version = "2026-07"
+
+  [[webhooks.subscriptions]]
+  topics = [ "app/uninstalled" ]
+  uri = "/webhooks/app/uninstalled"
+
+  [[webhooks.subscriptions]]
+  topics = [ "app/scopes_update" ]
+  uri = "/webhooks/app/scopes_update"
+
+  [[webhooks.subscriptions]]
+  topics = [ "orders/paid" ]
+  uri = "/webhooks/orders/paid"
+
+  [[webhooks.subscriptions]]
+  topics = [ "orders/cancelled" ]
+  uri = "/webhooks/orders/cancelled"
+
+  [[webhooks.subscriptions]]
+  topics = [ "refunds/create" ]
+  uri = "/webhooks/refunds/create"
+
+  [[webhooks.subscriptions]]
+  topics = [ "fulfillments/create", "fulfillments/update" ]
+  uri = "/webhooks/fulfillments"
+
+  [[webhooks.subscriptions]]
+  topics = [ "customers/update" ]
+  uri = "/webhooks/customers/update"
+
+  [[webhooks.subscriptions]]
+  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+  uri = "/webhooks/compliance"
+
+# Loyalty state mirrored onto each customer (namespace $app). Readable in
+# segments, Klaviyo, Flow, theme Liquid and customer account extensions.
+[customer.metafields.app.points_balance]
+type = "number_integer"
+name = "Club coins balance"
+description = "Coins the customer can spend now"
+access.admin = "merchant_read"
+access.storefront = "public_read"
+access.customer_account = "read"
+
+[customer.metafields.app.points_pending]
+type = "number_integer"
+name = "Club coins pending"
+description = "Coins waiting for delivery + return window"
+access.admin = "merchant_read"
+access.storefront = "public_read"
+access.customer_account = "read"
+
+[customer.metafields.app.points_lifetime]
+type = "number_integer"
+name = "Club lifetime coins"
+description = "All coins ever earned"
+access.admin = "merchant_read"
+access.storefront = "public_read"
+access.customer_account = "read"
+
+[customer.metafields.app.tier]
+type = "single_line_text_field"
+name = "Club tier"
+description = "Name of the member's tier"
+access.admin = "merchant_read"
+access.storefront = "public_read"
+access.customer_account = "read"
+
+[customer.metafields.app.referral_code]
+type = "single_line_text_field"
+name = "Club referral code"
+access.admin = "merchant_read"
+access.storefront = "public_read"
+access.customer_account = "read"
+
+[build]
+automatically_update_urls_on_dev = true
+include_config_on_deploy = true

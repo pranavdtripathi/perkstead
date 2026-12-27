@@ -1,0 +1,3 @@
+{%- comment -%} Accent colour for a block, with dark or light text depending on its brightness. {%- endcomment -%}
+{%- assign brightness = accent | color_brightness -%}
+--pks-accent: {{ accent }}; --pks-on-accent: {% if brightness > 140 %}#111827{% else %}#fff{% endif %};
