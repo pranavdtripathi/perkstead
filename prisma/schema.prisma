@@ -288,6 +288,7 @@ model LoyaltyOrder {
   releaseAt      DateTime?
   usedCodes      String[]           @default([])
   refundIds      String[]           @default([])
+  cancelledAt    DateTime? // set once, when Shopify reports the order cancelled
   checkedAt      DateTime? // last time delivery status was polled from Shopify
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt

@@ -8,7 +8,7 @@ application_url = "https://your-app.example.com"
 embedded = true
 
 [access_scopes]
-scopes = "read_customers,write_customers,read_orders,read_fulfillments,write_discounts,write_store_credit_account_transactions"
+scopes = "read_customers,write_customers,read_orders,read_fulfillments,write_discounts,write_store_credit_account_transactions,write_app_proxy"
 
 [auth]
 redirect_urls = [
@@ -51,7 +51,7 @@ api_version = "2026-07"
   uri = "/webhooks/fulfillments"
 
   [[webhooks.subscriptions]]
-  topics = [ "customers/update" ]
+  topics = [ "customers/update", "customer.tags_added", "customers_email_marketing_consent/update" ]
   uri = "/webhooks/customers/update"
 
   [[webhooks.subscriptions]]

@@ -13,6 +13,9 @@
   assign points = variant.price | divided_by: 100.0 | times: rate | times: multiplier | plus: 0.000001 | floor
   assign worth_cents = points | times: club.pointValue | times: 100 | round
   assign show = club.live
+  if request.design_mode
+    assign show = true
+  endif
   if customer.metafields.app.points_lifetime != blank
     assign show = true
   endif

@@ -6,7 +6,7 @@ import { getSettings, updateSettings, validateSettingsInput } from "../app/loyal
 import { handleFulfillment, handleOrderCancelled, handleOrderPaid, handleRefund, releaseDueOrders } from "../app/loyalty/orders.server";
 import { redeem } from "../app/loyalty/redeem.server";
 import { findMember, ensureMember } from "../app/loyalty/members.server";
-import { adjustPoints, awardBirthdays, awardReview, recordSignIn, setBirthday } from "../app/loyalty/actions.server";
+import { adjustPoints, awardBirthdays, awardReview, handleCustomerUpdate, recordSignIn, setBirthday } from "../app/loyalty/actions.server";
 import { claimReferral } from "../app/loyalty/referrals.server";
 import { expirePoints, refreshTiers, warnExpiringPoints } from "../app/loyalty/jobs.server";
 import { buildState } from "../app/loyalty/storefront.server";
@@ -140,8 +140,67 @@ describe("purchase points", () => {
     await getSettings(SHOP);
     await handleOrderPaid(SHOP, orderPayload({ customerId: 13, amount: 500 }), fakeAdmin);
     expect(await findMember(SHOP, 13)).toBeNull();
-    await handleOrderPaid(SHOP, orderPayload({ customerId: 14, amount: 500, tags: "vip, club-tester" }), fakeAdmin);
+    fakeAdmin.state.customers[14] = { tags: ["vip", "club-tester"] };
+    await handleOrderPaid(SHOP, orderPayload({ customerId: 14, amount: 500 }), fakeAdmin);
     expect((await findMember(SHOP, 14)).pending).toBe(1500); // 3 coins per $1
+  });
+
+  it("does not enrol customers with an excluded tag", async () => {
+    await live();
+    await updateSettings(SHOP, { excludeTags: ["wholesale"] });
+    fakeAdmin.state.customers[16] = { tags: ["Wholesale"] };
+    await handleOrderPaid(SHOP, orderPayload({ customerId: 16, amount: 500 }), fakeAdmin);
+    expect(await findMember(SHOP, 16)).toBeNull();
+  });
+
+  it("lets testers in on the storefront before launch and keeps excluded tags out", async () => {
+    await getSettings(SHOP);
+    fakeAdmin.state.customers[19] = { tags: ["club-tester"] };
+    expect((await buildState(SHOP, 19, { admin: fakeAdmin })).member).not.toBeNull();
+    expect((await buildState(SHOP, 20, { admin: fakeAdmin })).member).toBeNull();
+    await live();
+    await updateSettings(SHOP, { excludeTags: ["wholesale"] });
+    fakeAdmin.state.customers[21] = { tags: ["wholesale"] };
+    expect((await buildState(SHOP, 21, { admin: fakeAdmin })).member).toBeNull();
+    expect(await findMember(SHOP, 21)).toBeNull();
+  });
+
+  it("takes coins back when staff refund an amount instead of an item", async () => {
+    await live();
+    const order = orderPayload({ customerId: 22, amount: 1000 });
+    await handleOrderPaid(SHOP, order, fakeAdmin);
+    const adjustment = (id, amount, items = [], kind = "refund_discrepancy") => ({
+      id, order_id: order.id, refund_line_items: items, order_adjustments: [{ kind, amount: String(amount) }],
+    });
+    await handleRefund(SHOP, adjustment(9001, -300), fakeAdmin);
+    expect((await findMember(SHOP, 22)).pending).toBe(2100);
+    await handleRefund(SHOP, adjustment(9002, -50, [], "shipping_refund"), fakeAdmin);
+    expect((await findMember(SHOP, 22)).pending).toBe(2100);
+    // A 500 item refunded at 400: only the 400 counts.
+    await handleRefund(SHOP, adjustment(9003, 100, [{ subtotal: 500, line_item: {} }]), fakeAdmin);
+    expect((await findMember(SHOP, 22)).pending).toBe(900);
+  });
+
+  it("excludes a member when an excluded tag is added", async () => {
+    await live();
+    await updateSettings(SHOP, { excludeTags: ["staff"] });
+    await ensureMember(SHOP, 17);
+    fakeAdmin.state.customers[17] = { tags: ["staff"] };
+    await handleCustomerUpdate(SHOP, { customerId: "gid://shopify/Customer/17", tags: ["staff"] }, fakeAdmin);
+    expect((await findMember(SHOP, 17)).excluded).toBe(true);
+  });
+
+  it("pays the newsletter reward once when email consent is given", async () => {
+    await live();
+    await updateSettings(SHOP, { earnRules: { newsletter: { enabled: true, points: 50 } } });
+    await ensureMember(SHOP, 18);
+    const consent = { customer_id: 18, email_address: "c18@example.com" };
+    await handleCustomerUpdate(SHOP, consent, fakeAdmin);
+    expect((await findMember(SHOP, 18)).balance).toBe(0);
+    fakeAdmin.state.customers[18] = { subscribed: true };
+    await handleCustomerUpdate(SHOP, consent, fakeAdmin);
+    await handleCustomerUpdate(SHOP, consent, fakeAdmin);
+    expect((await findMember(SHOP, 18)).balance).toBe(50);
   });
 
   it("upgrades tier on ₹ spend once the return window passes and applies the new multiplier", async () => {
@@ -197,6 +256,45 @@ describe("refunds and cancellations", () => {
     const m = await assertInvariant(prisma, member.id, expect);
     expect(m.pending).toBe(0);
     expect(m.balance).toBe(1000);
+  });
+
+  it("leaves cancelled and refunded orders out of the member's totals, in either webhook order", async () => {
+    await roundNumbers();
+    for (const [customerId, refundFirst] of [[24, true], [25, false]]) {
+      const kept = orderPayload({ customerId, amount: 300 });
+      const dropped = orderPayload({ customerId, amount: 700 });
+      await handleOrderPaid(SHOP, kept, fakeAdmin);
+      await handleOrderPaid(SHOP, dropped, fakeAdmin);
+      const refund = {
+        id: 9100 + customerId,
+        order_id: dropped.id,
+        refund_line_items: [{ subtotal: "700.00", line_item: {} }],
+        transactions: [{ kind: "refund", status: "success", amount: "700.00" }],
+      };
+      const steps = [() => handleRefund(SHOP, refund, fakeAdmin), () => handleOrderCancelled(SHOP, dropped, fakeAdmin)];
+      if (!refundFirst) steps.reverse();
+      // Every webhook arrives twice.
+      for (const step of [...steps, ...steps]) await step();
+      const { id } = await findMember(SHOP, customerId);
+      const m = await assertInvariant(prisma, id, expect);
+      expect(m.ordersCount).toBe(1);
+      expect(m.totalSpent).toBe(300);
+      expect(m.pending).toBe(300);
+    }
+  });
+
+  it("takes released coins back once when the refund and cancellation arrive together", async () => {
+    await roundNumbers();
+    await earn(26, 1000);
+    const member = await findMember(SHOP, 26);
+    await adjustPoints(SHOP, member.id, { points: 5000, reason: "Test", staff: "staff" }, fakeAdmin);
+    const lo = await prisma.loyaltyOrder.findFirst({ where: { memberId: member.id } });
+    await Promise.all([
+      handleRefund(SHOP, { id: 9200, order_id: lo.orderId, refund_line_items: [{ subtotal: "1000.00", line_item: {} }] }, fakeAdmin),
+      handleOrderCancelled(SHOP, { id: lo.orderId, name: lo.orderName }, fakeAdmin),
+    ]);
+    const m = await assertInvariant(prisma, member.id, expect);
+    expect(m.balance).toBe(5000);
   });
 });
 

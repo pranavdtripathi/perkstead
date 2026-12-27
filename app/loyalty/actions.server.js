@@ -1,6 +1,7 @@
 import prisma from "../db.server";
 import { getSettings } from "./settings.server";
-import { ensureMember, findMember, isExcludedByTags } from "./members.server";
+import { customerIdFromGid, ensureMember, findMember, isExcludedByTags } from "./members.server";
+import { fetchCustomerFlags } from "./shopify-api.server";
 import { creditPoints, debitPoints, withMemberLock, LoyaltyError } from "./ledger.server";
 import { birthdayYearDue, randomCode, wordCount } from "./math";
 import { runEffects } from "./effects.server";
@@ -107,24 +108,30 @@ export async function awardBirthdays(shop, now = new Date()) {
 }
 
 /** customers/update: reward an opt-in to email marketing, once. */
-export async function handleCustomerUpdate(shop, customer, admin) {
+/**
+ * customers/update, customer.tags_added and customers_email_marketing_consent/update.
+ * The payloads differ, so only the id is taken from all of them; tags and
+ * consent are read back from Shopify.
+ */
+export async function handleCustomerUpdate(shop, payload, admin) {
+  const customerId = customerIdFromGid(payload.customer_id ?? payload.customerId ?? payload.id);
   const settings = await getSettings(shop);
   const rule = settings.earnRules.newsletter;
-  const member = await findMember(shop, customer.id);
+  const member = await findMember(shop, customerId);
   if (!member) return { skipped: "not_member" };
-  const profile = {
-    email: customer.email,
-    firstName: customer.first_name,
-    lastName: customer.last_name,
-  };
-  await ensureMember(shop, customer.id, profile);
+  await ensureMember(shop, customerId, {
+    email: payload.email,
+    firstName: payload.first_name,
+    lastName: payload.last_name,
+  });
+  if (!admin) return { skipped: "no_admin" };
+  const { tags, subscribed } = await fetchCustomerFlags(admin, customerId);
   // Tagging a customer (e.g. "staff", "wholesale") excludes them. Removing the
   // tag does not re-include them, because staff may also exclude by hand.
-  if (!member.excluded && isExcludedByTags(settings, customer.tags)) {
+  if (!member.excluded && isExcludedByTags(settings, tags)) {
     await prisma.member.update({ where: { id: member.id }, data: { excluded: true } });
   }
-  const state = customer.email_marketing_consent?.state;
-  if (!rule.enabled || state !== "subscribed" || !settings.isLive) return { skipped: "no_reward" };
+  if (!rule.enabled || !subscribed || !settings.isLive) return { skipped: "no_reward" };
   const effects = [];
   await withMemberLock(member.id, (tx, locked) =>
     creditPoints(

@@ -1,11 +1,12 @@
 import prisma from "../db.server";
 import { getActiveRewards, getSettings, getTiers } from "./settings.server";
-import { ensureMember, findMember } from "./members.server";
+import { ensureMember, findMember, isExcludedByTags } from "./members.server";
 import { recordSignIn, setBirthday, startInstagramVerification } from "./actions.server";
 import { claimReferral } from "./referrals.server";
 import { redeem } from "./redeem.server";
 import { LoyaltyError } from "./ledger.server";
 import { coinValueLabel, earnPercent, formatMoney, maxSliderPoints, minimumSubtotalFor, nextTierProgress, pointsToMoney, rankOf } from "./math";
+import { fetchCustomerFlags } from "./shopify-api.server";
 import { LEDGER_LABELS } from "./defaults";
 import { programActiveFor } from "./orders.server";
 import { runEffects } from "./effects.server";
@@ -94,11 +95,19 @@ function rewardList(settings, rewards, tiers, member, cartSubtotal) {
   });
 }
 
+/** Adds a signed-in customer to the club, or returns null if they can't join yet. */
+async function enrol(shop, customerId, settings, admin) {
+  const profile = admin ? await fetchCustomerFlags(admin, customerId) : { tags: [] };
+  if (!programActiveFor(settings, profile.tags)) return null;
+  if (isExcludedByTags(settings, profile.tags)) return null;
+  return ensureMember(shop, customerId, profile);
+}
+
 /**
  * Everything a storefront surface needs in one call. `customerId` is the
  * verified signed-in customer, or null for guests.
  */
-export async function buildState(shop, customerId, { cartSubtotal = null, admin = null, profile = {} } = {}) {
+export async function buildState(shop, customerId, { cartSubtotal = null, admin = null } = {}) {
   const [settings, tiers, rewards] = await Promise.all([getSettings(shop), getTiers(shop), getActiveRewards(shop)]);
   const program = {
     name: settings.programName,
@@ -124,10 +133,8 @@ export async function buildState(shop, customerId, { cartSubtotal = null, admin 
   let member = null;
   if (customerId) {
     member = await findMember(shop, customerId);
-    const tags = profile.tags || [];
-    const active = programActiveFor(settings, tags) || !!member;
-    if (active) {
-      member = member || (await ensureMember(shop, customerId, profile));
+    if (!member) member = await enrol(shop, customerId, settings, admin);
+    if (member) {
       member = await recordSignIn(shop, member, settings, admin);
     }
   }
@@ -225,20 +232,22 @@ export async function buildState(shop, customerId, { cartSubtotal = null, admin 
   };
 }
 
-async function requireMember(shop, customerId) {
+async function requireMember(shop, customerId, admin) {
   if (!customerId) throw new LoyaltyError("SIGN_IN", "Sign in to use your coins.", 401);
   const settings = await getSettings(shop);
   const member = await findMember(shop, customerId);
   if (!member) {
+    const joined = await enrol(shop, customerId, settings, admin);
+    if (joined) return joined;
     if (!settings.isLive) throw new LoyaltyError("NOT_LIVE", "The club opens soon.", 403);
-    return ensureMember(shop, customerId);
+    throw new LoyaltyError("EXCLUDED", "Your account can't join the club. Contact us if that looks wrong.", 403);
   }
   return member;
 }
 
 /** Dispatches a storefront action for a verified customer. */
 export async function performAction(shop, customerId, action, body, admin) {
-  const member = await requireMember(shop, customerId);
+  const member = await requireMember(shop, customerId, admin);
   switch (action) {
     case "redeem":
       return redeem(shop, member.id, { rewardId: body.rewardId, points: body.points, kind: body.kind, cartSubtotal: body.cartSubtotal }, admin);

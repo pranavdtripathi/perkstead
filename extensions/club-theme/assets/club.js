@@ -556,6 +556,11 @@
     else launcher.removeAttribute("aria-label");
   }
 
+  /** Before launch only testers see the club, plus staff in the theme editor. */
+  function hiddenBeforeLaunch(s) {
+    return !s.program.live && !s.member && !(window.Shopify && window.Shopify.designMode);
+  }
+
   /* ---------- Club page section ---------- */
   function section(title, sub, className) {
     var id = uid("heading");
@@ -578,7 +583,7 @@
           h("button", { type: "button", class: "pks-btn pks-btn--ghost", onclick: function () { open("earn"); }, text: "Earn more" }))),
         tierLine(s))]);
     } else {
-      append(root, h("div", { class: "pks-page__guest" }, h("div", null, headline, lede, joinActions()), figure("basket")));
+      append(root, h("div", { class: "pks-page__guest" }, h("div", null, headline, lede, hiddenBeforeLaunch(s) ? h("p", { class: "pks-note", text: "Opening soon." }) : joinActions()), figure("basket")));
     }
     append(root, h("div", { class: "pks-page__cols" },
       section("Earn", "Every order counts, and so do these.", null, earnList(s, "page")),
@@ -620,6 +625,8 @@
     var s = state;
     var p = s.program;
     var m = s.member;
+    root.hidden = hiddenBeforeLaunch(s);
+    if (root.hidden) { root.replaceChildren(); return; }
     if (root.dataset.pksDone) return; // coins were just turned into store credit; keep that message up
     var note = function (text) { return text ? h("p", { class: "pks-note", text: text }) : null; };
     var rate = p.pointsPerCurrency * ((m && m.tier && m.tier.multiplier) || 1);
@@ -673,6 +680,8 @@
 
   /* ---------- Account card (themes with classic accounts) ---------- */
   function renderAccount(root) {
+    root.hidden = hiddenBeforeLaunch(state);
+    if (root.hidden) { root.replaceChildren(); return; }
     root.replaceChildren(h("div", { class: "pks-account" }, balance(state), tierLine(state),
       state.member ? h("div", { class: "pks-actions" },
         h("a", { class: "pks-btn", href: "/cart", text: "Use my coins" }),

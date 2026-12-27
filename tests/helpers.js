@@ -3,7 +3,7 @@ import { vi } from "vitest";
 /** A fake Admin GraphQL client that records calls and answers like Shopify. */
 export function createFakeAdmin() {
   const calls = [];
-  const state = { failDiscount: false, delivery: {}, currency: "USD" };
+  const state = { failDiscount: false, delivery: {}, customers: {}, currency: "USD" };
   const admin = {
     calls,
     state,
@@ -44,6 +44,15 @@ export function createFakeAdmin() {
             },
           });
         }
+        case "ClubCustomerFlags": {
+          const c = state.customers[variables.id.split("/").pop()] || {};
+          return json({
+            customer: {
+              tags: c.tags || [],
+              defaultEmailAddress: { marketingState: c.subscribed ? "SUBSCRIBED" : "NOT_SUBSCRIBED" },
+            },
+          });
+        }
         case "ClubStoreCredit":
           return json({ storeCreditAccountCredit: { storeCreditAccountTransaction: { id: "gid://shopify/StoreCreditAccountCreditTransaction/1" }, userErrors: [] } });
         default:
@@ -68,14 +77,14 @@ export async function resetDb(prisma) {
 }
 
 let orderSeq = 1000;
-export function orderPayload({ customerId, amount, name, codes = [], tags = "", refCode } = {}) {
+export function orderPayload({ customerId, amount, name, codes = [], refCode } = {}) {
   const id = ++orderSeq;
   return {
     id,
     name: name || `#${id}`,
     processed_at: new Date().toISOString(),
     email: `c${customerId}@example.com`,
-    customer: { id: customerId, email: `c${customerId}@example.com`, first_name: `Cust${customerId}`, tags },
+    customer: { id: customerId, email: `c${customerId}@example.com`, first_name: `Cust${customerId}` },
     line_items: [{ price: String(amount), quantity: 1, discount_allocations: [] }],
     current_total_price: String(amount),
     discount_codes: codes.map((code) => ({ code })),

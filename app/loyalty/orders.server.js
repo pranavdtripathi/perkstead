@@ -10,18 +10,11 @@ import {
   withMemberLock,
 } from "./ledger.server";
 import { addDays, computeReleaseAt, eligibleAmountFromOrder, purchasePoints, refundReversal, roundMoney, streakDue } from "./math";
-import { fetchOrderShipping } from "./shopify-api.server";
+import { fetchCustomerFlags, fetchOrderShipping } from "./shopify-api.server";
 import { qualifyReferralOnFulfilment, linkReferralFromCheckout } from "./referrals.server";
 import { runEffects } from "./effects.server";
 
 const TESTER_TAG = "club-tester";
-
-function tagsOf(customer) {
-  return String(customer?.tags || "")
-    .split(",")
-    .map((t) => t.trim())
-    .filter(Boolean);
-}
 
 /** Is the program earning for this customer? Before launch only `club-tester` customers earn. */
 export function programActiveFor(settings, tags) {
@@ -44,7 +37,9 @@ export async function handleOrderPaid(shop, order, admin) {
 
   const customer = order.customer;
   if (!customer?.id) return { skipped: "no_customer" };
-  const tags = tagsOf(customer);
+  // Tags only matter before launch or when some tags are excluded.
+  const needsTags = !settings.isLive || settings.excludeTags?.length > 0;
+  const { tags } = needsTags && admin ? await fetchCustomerFlags(admin, customer.id) : { tags: [] };
   if (!programActiveFor(settings, tags)) return { skipped: "not_live" };
   if (isExcludedByTags(settings, tags)) return { skipped: "excluded_tag" };
 
@@ -173,12 +168,24 @@ export async function handleOrderCancelled(shop, order, admin) {
   const effects = [];
   const lo = await prisma.loyaltyOrder.findUnique({ where: { shop_orderId: { shop, orderId } } });
 
-  if (lo && lo.status !== "CANCELLED") {
+  if (lo) {
     await withMemberLock(lo.memberId, async (tx, member) => {
+      // Shopify sends the refund and the cancellation together, so read the
+      // order again inside the lock or the same coins could be taken back twice.
+      const fresh = await tx.loyaltyOrder.findUniqueOrThrow({ where: { id: lo.id } });
+      if (fresh.cancelledAt) return;
+      await tx.member.update({
+        where: { id: member.id },
+        data: { ordersCount: Math.max(0, member.ordersCount - 1) },
+      });
+      if (fresh.status === "CANCELLED") {
+        await tx.loyaltyOrder.update({ where: { id: fresh.id }, data: { cancelledAt: new Date() } });
+        return;
+      }
       const entry = await tx.ledgerEntry.findUnique({
         where: { shop_idempotencyKey: { shop, idempotencyKey: `order:${orderId}` } },
       });
-      const outstanding = lo.points - lo.pointsReversed;
+      const outstanding = fresh.points - fresh.pointsReversed;
       if (entry?.status === "PENDING") {
         await shrinkPending(tx, member, entry, entry.points, effects);
       } else if (outstanding > 0) {
@@ -199,7 +206,7 @@ export async function handleOrderCancelled(shop, order, admin) {
       }
       await tx.loyaltyOrder.update({
         where: { id: lo.id },
-        data: { status: "CANCELLED", pointsReversed: lo.points, releaseAt: null },
+        data: { status: "CANCELLED", pointsReversed: fresh.points, releaseAt: null, cancelledAt: new Date() },
       });
     });
   }
@@ -228,12 +235,28 @@ export async function handleOrderCancelled(shop, order, admin) {
   await runEffects(shop, effects, admin);
 }
 
+/**
+ * Money refunded for goods. Refunding a typed-in amount has no line items, only
+ * a negative "refund_discrepancy" adjustment. The same adjustment is positive
+ * when staff refund less than the items were worth. Shipping refunds don't count.
+ */
 function refundedEligibleAmount(refund) {
+  const items = (refund.refund_line_items || []).reduce((sum, item) => {
+    if (item.line_item?.gift_card) return sum;
+    return sum + Number(item.subtotal || 0);
+  }, 0);
+  const discrepancy = (refund.order_adjustments || [])
+    .filter((a) => a.kind === "refund_discrepancy")
+    .reduce((sum, a) => sum + Number(a.amount || 0), 0);
+  return roundMoney(Math.max(0, items - discrepancy));
+}
+
+/** Money actually returned to the customer, shipping included. */
+function refundedMoney(refund) {
   return roundMoney(
-    (refund.refund_line_items || []).reduce((sum, item) => {
-      if (item.line_item?.gift_card) return sum;
-      return sum + Number(item.subtotal || 0);
-    }, 0),
+    (refund.transactions || [])
+      .filter((t) => t.kind === "refund" && !["failure", "error"].includes(t.status))
+      .reduce((sum, t) => sum + Number(t.amount || 0), 0),
   );
 }
 
@@ -243,7 +266,7 @@ export async function handleRefund(shop, refund, admin) {
   const refundId = String(refund.id || "");
   if (!orderId || !refundId) return { skipped: "bad_payload" };
   const lo = await prisma.loyaltyOrder.findUnique({ where: { shop_orderId: { shop, orderId } } });
-  if (!lo || lo.status === "CANCELLED") return { skipped: "no_points" };
+  if (!lo) return { skipped: "unknown_order" };
   if (lo.refundIds.includes(refundId)) return { duplicate: true };
 
   const amount = refundedEligibleAmount(refund);
@@ -251,6 +274,10 @@ export async function handleRefund(shop, refund, admin) {
   const result = await withMemberLock(lo.memberId, async (tx, member) => {
     const fresh = await tx.loyaltyOrder.findUniqueOrThrow({ where: { id: lo.id } });
     if (fresh.refundIds.includes(refundId)) return { duplicate: true };
+    await tx.member.update({
+      where: { id: member.id },
+      data: { totalSpent: Math.max(0, roundMoney(member.totalSpent - refundedMoney(refund))) },
+    });
     const refundedTotal = roundMoney(fresh.refundedAmount + amount);
     const delta = refundReversal({
       orderPoints: fresh.points,

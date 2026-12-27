@@ -232,6 +232,33 @@ export async function fetchShopCurrency(admin) {
   return data.shop?.currencyCode;
 }
 
+/**
+ * Tags, email consent and name for one customer. Order and customer webhooks stopped
+ * carrying these in API version 2025-01, so they have to be looked up.
+ */
+export async function fetchCustomerFlags(admin, customerId) {
+  const data = await gql(
+    admin,
+    `#graphql
+    query ClubCustomerFlags($id: ID!) {
+      customer(id: $id) {
+        firstName
+        lastName
+        tags
+        defaultEmailAddress { emailAddress marketingState }
+      }
+    }`,
+    { id: customerGid(customerId) },
+  );
+  return {
+    email: data.customer?.defaultEmailAddress?.emailAddress,
+    firstName: data.customer?.firstName,
+    lastName: data.customer?.lastName,
+    tags: data.customer?.tags || [],
+    subscribed: data.customer?.defaultEmailAddress?.marketingState === "SUBSCRIBED",
+  };
+}
+
 /** Page through customers with lifetime spend, for retroactive credit. */
 export async function fetchCustomersPage(admin, after) {
   const data = await gql(

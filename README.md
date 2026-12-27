@@ -6,7 +6,8 @@ and spend their coins at checkout as store credit. You host it, and you own the 
 ![Perkstead rewards page with sample data](docs/screenshot.jpg)
 
 > **Status: early.** Perkstead grew out of a loyalty app built for one store. The points engine has automated
-> tests, but this generic version hasn't run on a live store yet. Try it on a development store first.
+> tests, and joining, earning, redeeming, checkout, refunds and cancellations have been tried on a Shopify
+> development store. It hasn't run on a live store yet, so try it on a development store first.
 
 ## What it does
 
